@@ -1,0 +1,66 @@
+/// Demanda da rede, desgaste, equipe de reparo e sabotagens do destino.
+namespace reator
+
+pub fn announce(mut s: [f64], code: f64) {
+    s[EVENT] = code
+    s[EVENT_SEQ] += 1.0
+}
+
+pub fn demand(mut s: [f64]) {
+    let shift: u64 = s[SHIFT].to_u64()
+    let base = match shift {
+        0 => 1.0,
+        1 => 0.85,
+        2 => 1.05,
+        3 => 0.7,
+        _ => 1.0,
+    }
+    s[DEMAND] += (base * 1000.0 - s[DEMAND]) * 0.05 * DT
+}
+
+pub fn wear(mut s: [f64]) {
+    s[HP_PUMP1] = hi(s[HP_PUMP1] - s[PUMP1] * 0.05 * DT, 0.0)
+    s[HP_PUMP2] = hi(s[HP_PUMP2] - s[PUMP2] * 0.05 * DT, 0.0)
+    s[HP_FEED] = hi(s[HP_FEED] - s[FEED] * 0.035 * DT, 0.0)
+    s[HP_TURB] = hi(s[HP_TURB] - s[TURB] * 0.035 * DT, 0.0)
+    if s[REPAIR] > 0.5 {
+        s[REPAIR_T] -= DT
+        if s[REPAIR_T] <= 0.0 {
+            let part: u64 = s[REPAIR].to_u64() - 1
+            s[HP_PUMP1 + part] = 100.0
+            if part == 4 { s[STUCK_RELIEF] = 0.0 }
+            if part == 5 { s[STUCK_RODS] = 0.0 }
+            s[REPAIR] = 0.0
+        }
+    }
+}
+
+pub fn start_repair(mut s: [f64], part: u64) {
+    if s[REPAIR] < 0.5 && part < 6 {
+        s[REPAIR] = (part + 1).to_f64()
+        s[REPAIR_T] = 12.0
+    }
+}
+
+pub fn events(mut s: [f64]) {
+    if s[EVENTS_ON] < 0.5 || s[T] < s[NEXT_EVENT] { return }
+    let gap = 32.0 - s[SHIFT] * 4.0
+    s[NEXT_EVENT] = s[T] + gap + rand(mut s) * 15.0
+    let roll: u64 = (rand(mut s) * 7.0).to_u64()
+    match roll {
+        0 => { s[HP_PUMP1] = hi(s[HP_PUMP1] - 55.0, 0.0) },
+        1 => { s[HP_PUMP2] = hi(s[HP_PUMP2] - 55.0, 0.0) },
+        2 => { s[HP_FEED] = hi(s[HP_FEED] - 60.0, 0.0) },
+        3 => {
+            s[STUCK_RELIEF] = 1.0
+            s[HP_RELIEF] = 20.0
+        },
+        4 => {
+            s[STUCK_RODS] = 1.0
+            s[HP_RODS] = 30.0
+        },
+        5 => { s[HP_TURB] = hi(s[HP_TURB] - 50.0, 0.0) },
+        _ => { s[FOCUS] = hi(s[FOCUS] - 40.0, 0.0) },
+    }
+    announce(mut s, (roll + 1).to_f64())
+}

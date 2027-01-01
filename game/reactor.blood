@@ -1,0 +1,113 @@
+/// Fisica do reator: cinetica pontual com salto imediato, Doppler, moderador,
+/// xenonio, calor de decaimento, primario, secundario e acidentes.
+namespace reator
+
+pub const BETA: f64 = 0.0065
+
+/// Curva em S das barras: o meio do curso vale mais que as pontas.
+pub fn rod_curve(x: f64) -> f64 { x * x * (3.0 - 2.0 * x) }
+
+pub fn reactivity(mut s: [f64]) -> f64 {
+    let rods = 0.09 * (rod_curve(s[ROD]) - rod_curve(0.6))
+    let doppler = 0.00003 * (s[TFUEL] - 900.0)
+    let moderator = 0.0001 * (s[TCOOL] - 300.0)
+    let boron = 0.00006 * (s[BORON] - 800.0)
+    let xenon = 0.012 * (s[XENON] - 1.0)
+    // coeficiente de vazio positivo: agua fervendo acelera o reator
+    rods - doppler - moderator - boron - xenon + 0.025 * s[VOID]
+}
+
+pub fn neutrons(mut s: [f64]) {
+    let rho = reactivity(mut s)
+    s[RHO] = rho
+    let edge = 0.9 * BETA
+    if rho < edge {
+        s[N] = BETA * s[C] / (BETA - rho) + 0.00001
+    } else {
+        // excursao imediata: crescimento exponencial explicito
+        s[N] = lo(s[N] * (1.0 + (1.0 + (rho - edge) / 0.001) * DT), 60.0)
+    }
+    s[C] += 0.1 * (s[N] - s[C]) * DT
+    s[IODINE] += 0.012 * (s[N] - s[IODINE]) * DT
+    s[XENON] += 0.008 * (s[IODINE] - s[XENON] * (0.4 + 0.6 * s[N])) * DT
+    s[DECAY] += 0.005 * (0.066 * s[N] - s[DECAY]) * DT
+}
+
+pub fn thermal(mut s: [f64]) {
+    let p1 = s[PUMP1] * hi(s[HP_PUMP1] / 100.0, 0.0)
+    let p2 = s[PUMP2] * hi(s[HP_PUMP2] / 100.0, 0.0)
+    // saude acima de 60 ainda entrega vazao nominal
+    let f1 = lo(p1 / 0.6, s[PUMP1]) * 0.5
+    let f2 = lo(p2 / 0.6, s[PUMP2]) * 0.5
+    s[FLOW] += (hi(f1 + f2, 0.03) - s[FLOW]) * 0.6 * DT
+    let cover = clamp01((s[WATER] - 0.2) / 0.6)
+    let power = 0.934 * s[N] + s[DECAY]
+    let q_fuel = (s[TFUEL] - s[TCOOL]) / 600.0 * (0.02 + 0.98 * s[FLOW]) * (0.08 + 0.92 * cover) * (1.0 - 0.75 * s[VOID])
+    s[TFUEL] += (power - q_fuel) * 40.0 * DT
+    let wet = clamp01(s[SGLEVEL] * 4.0)
+    let q_sg = (s[TCOOL] - (200.0 + s[SGPRESS])) / 40.0 * wet * (0.04 + 0.96 * s[FLOW])
+    let q_eccs = if s[ECCS] > 0.5 && s[TANK] > 0.0 { 0.25 } else { 0.0 }
+    s[TCOOL] += (q_fuel - q_sg - q_eccs) * 4.0 * DT
+
+    // secundario
+    let valve = s[TURB] * clamp01(s[HP_TURB] / 60.0)
+    let draw = valve * s[SGPRESS] / 60.0
+    let safety = hi(s[SGPRESS] - 72.0, 0.0) * 0.12
+    s[SGPRESS] = hi(s[SGPRESS] + (q_sg - draw - safety) * 3.0 * DT, 1.0)
+    let feed = s[FEED] / 0.75 * clamp01(s[HP_FEED] / 60.0)
+    s[SGLEVEL] = clamp01(s[SGLEVEL] + (feed - draw - safety) * 0.02 * DT)
+    s[MWE] = draw * 1000.0
+
+    // primario
+    let open = if s[RELIEF] > 0.5 || s[STUCK_RELIEF] > 0.5 { 1.0 } else { 0.0 }
+    // valvula de mola: alivio passivo, pequeno demais para um acidente serio
+    let spring = if s[PRESS] > 180.0 { 0.35 } else { 0.0 }
+    let target = 155.0 + (s[TCOOL] - 300.0) * 1.8 - (1.0 - s[WATER]) * 80.0
+    s[PRESS] += (target - s[PRESS]) * 0.3 * DT - (open + spring) * 9.0 * DT
+    s[PRESS] = hi(s[PRESS], 5.0)
+    let leak = hi(s[CORE] - 35.0, 0.0) * 0.00006
+    let inject = if s[ECCS] > 0.5 && s[TANK] > 0.0 { 0.03 } else { 0.0 }
+    s[TANK] = hi(s[TANK] - inject * DT / 1.5, 0.0)
+    s[WATER] = clamp01(s[WATER] + (inject - (open + spring) * 0.008 - leak) * DT)
+    let tsat = 345.0 + (s[PRESS] - 155.0) * 0.45
+    s[VOID] = clamp01((s[TCOOL] - tsat) / 25.0)
+    s[BORON] = lo(hi(s[BORON] + s[BORON_CMD] * 3.0 * DT, 0.0), 2000.0)
+}
+
+pub fn damage(mut s: [f64]) {
+    let heat = hi(s[TFUEL] - 1200.0, 0.0)
+    s[CORE] = lo(s[CORE] + heat * 0.005 * DT, 100.0)
+    s[H2] = hi(s[H2] + heat * 0.0015 * DT - 0.15 * DT, 0.0)
+    if s[PRESS] > 178.0 {
+        s[CONT] -= (s[PRESS] - 178.0) * 0.08 * DT
+    }
+    if s[H2] > 40.0 {
+        s[CONT] -= 35.0
+        s[H2] = 0.0
+        announce(mut s, 9.0)
+    }
+    if s[N] > 8.0 || s[TFUEL] > 2800.0 || s[PRESS] > 215.0 {
+        s[CONT] = 0.0
+        s[CORE] = 100.0
+        s[OVER] = 2.0
+        s[CAUSE] = 2.0
+        announce(mut s, 10.0)
+    }
+    s[CONT] = hi(s[CONT], 0.0)
+    let breach = (100.0 - s[CONT]) / 100.0
+    let dirty = s[CORE] / 100.0
+    let vented = if s[RELIEF] > 0.5 || s[STUCK_RELIEF] > 0.5 { dirty * 0.05 } else { 0.0 }
+    s[RELEASE] = dirty * breach * 2.0 + vented + hi(dirty - 0.6, 0.0) * 0.3
+}
+
+pub fn rods(mut s: [f64]) {
+    if s[SCRAM] > 0.5 {
+        // queda por gravidade, mesmo com mecanismo danificado
+        s[ROD] = hi(s[ROD] - 0.4 * DT * (if s[STUCK_RODS] > 0.5 { 0.25 } else { 1.0 }), 0.0)
+        s[ROD_SET] = 0.0
+    } else if s[STUCK_RODS] < 0.5 {
+        let speed = 0.025 * clamp01(s[HP_RODS] / 60.0) * DT
+        let d = s[ROD_SET] - s[ROD]
+        s[ROD] += lo(hi(d, -speed), speed)
+    }
+}

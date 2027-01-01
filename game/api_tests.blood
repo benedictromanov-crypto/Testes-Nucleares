@@ -1,0 +1,81 @@
+namespace reator
+
+fn fresh(mut v: Vec<f64>) {
+    reset(mut v.items.slice_mut(0, LEN), 7)
+}
+
+fn run(mut v: Vec<f64>, ticks: u64) {
+    for _i: u64 in 0..ticks { tick(mut v.items.slice_mut(0, LEN)) }
+}
+
+fn calm() -> Vec<f64> {
+    let v: Vec<f64> = Vec.filled(LEN, 0.0)
+    fresh(mut v)
+    v[EVENTS_ON] = 0.0
+    v
+}
+
+test "potencia nominal fica estavel sem eventos" {
+    let v = calm()
+    run(mut v, 600)
+    assert v[N] > 0.97 && v[N] < 1.03
+    assert v[TFUEL] > 870.0 && v[TFUEL] < 930.0
+    assert v[MWE] > 960.0 && v[MWE] < 1040.0
+    assert v[CORE] == 0.0
+}
+
+test "scram desliga o reator" {
+    let v = calm()
+    command(mut v.items.slice_mut(0, LEN), 8, 1.0)
+    run(mut v, 600)
+    assert v[N] < 0.08
+}
+
+test "sem bombas o combustivel esquenta mas a fisica passiva segura" {
+    let v = calm()
+    command(mut v.items.slice_mut(0, LEN), 1, 0.0)
+    command(mut v.items.slice_mut(0, LEN), 2, 0.0)
+    run(mut v, 100)
+    assert v[TFUEL] > 1050.0
+    assert v[N] < 0.6
+}
+
+test "valvula de alivio travada sem socorro derrete o nucleo" {
+    let v = calm()
+    v[STUCK_RELIEF] = 1.0
+    run(mut v, 3000)
+    assert v[CORE] > 8.0
+}
+
+test "o agente socorre a valvula travada" {
+    let v = calm()
+    v[STUCK_RELIEF] = 1.0
+    command(mut v.items.slice_mut(0, LEN), 12, 2.0)
+    run(mut v, 1500)
+    assert v[CORE] < 5.0 && v[STUCK_RELIEF] < 0.5
+}
+
+test "barreira e fones contem a roda" {
+    let v = calm()
+    let before = v[BARRIERS]
+    command(mut v.items.slice_mut(0, LEN), 10, 200.0)
+    assert v[WALL + 200] == 1.0 && v[BARRIERS] == before - 1.0
+    v[INF + 100] = 1.0
+    command(mut v.items.slice_mut(0, LEN), 11, 100.0)
+    assert v[INF + 100] < 0.2
+}
+
+test "puxar todas as barras e perigoso" {
+    let v = calm()
+    command(mut v.items.slice_mut(0, LEN), 0, 1.0)
+    run(mut v, 1500)
+    assert v[CORE] > 0.0 || v[OVER] > 0.5
+}
+
+test "contencao rompida espalha o pagode" {
+    let v = calm()
+    v[CORE] = 90.0
+    v[CONT] = 10.0
+    run(mut v, 1200)
+    assert v[INFECTED] > 0.02
+}

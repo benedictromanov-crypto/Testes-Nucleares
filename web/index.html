@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Reator do Pagode</title>
+<style>
+:root{--bg:#0b1016;--panel:#131b24;--line:#263442;--ink:#e6eef5;--dim:#8296a8;--ok:#42d392;--warn:#ffc043;--bad:#ff4d5e;--neon:#d36bff;--water:#3aa0ff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;padding:10px}
+header{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin-bottom:8px}
+h1{font-size:18px;margin:0;color:var(--neon);letter-spacing:1px}
+header b{font-size:15px}
+button{font:inherit;background:#1d2936;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:6px 10px;cursor:pointer}
+button:hover{border-color:var(--dim)}
+button.on{background:var(--neon);border-color:var(--neon);color:#14001f;font-weight:700}
+#scram{background:var(--bad);color:#1a0004;font-weight:800;font-size:17px;width:100%;padding:12px;border:3px solid #ffd0d5}
+#scram.on{background:#5a0d16;color:#fff}
+main{display:grid;gap:8px;grid-template-columns:270px minmax(0,1fr) 300px}
+@media(max-width:1050px){main{grid-template-columns:1fr}}
+section{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:8px}
+h2{font-size:11px;text-transform:uppercase;letter-spacing:2px;color:var(--dim);margin:0 0 8px}
+.g{margin-bottom:5px}.g div{display:flex;justify-content:space-between}
+.bar{height:6px;background:#0a0f14;border-radius:3px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--ok)}
+label{display:block;margin:7px 0 0}label span{float:right;color:var(--warn)}
+input[type=range]{width:100%;accent-color:var(--neon)}
+.row{display:flex;gap:4px;flex-wrap:wrap;margin-top:6px}.row button{flex:1}
+canvas{width:100%;display:block;border-radius:8px;background:#080c11}
+#city{cursor:crosshair;touch-action:manipulation}
+#log{height:170px;overflow-y:auto;font-size:12px}#log p{margin:0 0 4px;border-left:3px solid var(--line);padding-left:6px}
+#log p.bad{border-color:var(--bad)}#log p.ai{border-color:var(--neon)}
+.part{display:grid;grid-template-columns:1fr 70px auto;gap:6px;align-items:center;margin-bottom:4px}
+.part button{padding:2px 8px}
+#overlay{position:fixed;inset:0;background:#05080bdd;display:flex;align-items:center;justify-content:center;padding:16px;z-index:9}
+#card{max-width:620px;max-height:100%;overflow:auto;background:var(--panel);border:2px solid var(--neon);border-radius:14px;padding:22px}
+#card button{font-size:16px;margin-top:10px;width:100%}
+.hide{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <h1>☢ REATOR DO PAGODE</h1>
+  <span>Turno <b id="shift">1</b>/5</span>
+  <span>Relógio <b id="clock">0:00</b></span>
+  <span>Pontos <b id="score">0</b></span>
+  <span>Zumbis <b id="inf">0%</b></span>
+  <span class="row" style="margin:0">
+    <button data-speed="0">⏸</button><button data-speed="1" class="on">1×</button><button data-speed="2">2×</button><button data-speed="4">4×</button>
+  </span>
+  <button id="mute">🔊 Som</button>
+  <button id="restart">↻ Novo</button>
+</header>
+<main>
+  <div>
+    <section><h2>Instrumentos</h2><div id="gauges"></div></section>
+    <section><h2>Controles</h2>
+      <button id="scram">SCRAM (espaço)</button>
+      <div id="sliders"></div>
+      <div class="row"><button data-boron="-1">Diluir boro</button><button data-boron="0">Parar</button><button data-boron="1">Injetar boro</button></div>
+      <div class="row"><button id="relief">Válvula de alívio</button><button id="eccs">Resfriamento de emergência</button></div>
+    </section>
+  </div>
+  <div>
+    <section><h2>Planta</h2><canvas id="plant" width="760" height="330"></canvas></section>
+    <section><h2>Nova Cavaquinho — <span id="wind"></span></h2>
+      <canvas id="city" width="768" height="512"></canvas>
+      <div class="row"><button id="toolWall" class="on">🚧 Barreira (<span id="nwall">40</span>)</button><button id="toolSquad">🎧 Equipe de fones (<span id="nsquad">2</span>)</button></div>
+    </section>
+  </div>
+  <div>
+    <section><h2>Agente operador</h2>
+      <div class="row" style="margin:0"><button data-mode="0" class="on">Manual</button><button data-mode="1">Conselheiro</button><button data-mode="2">Automático</button></div>
+      <div class="g" style="margin-top:8px"><div><span>Foco do agente</span><span id="focusv"></span></div><div class="bar"><i id="focus"></i></div></div>
+      <p id="thought"></p>
+    </section>
+    <section><h2>Manutenção (1 equipe)</h2><div id="parts"></div></section>
+    <section><h2>Diário de bordo</h2><div id="log"></div></section>
+  </div>
+</main>
+<div id="overlay"><div id="card">
+  <h1 id="title">☢ REATOR DO PAGODE</h1>
+  <div id="text">
+    <p>Você é o agente operador da usina de Nova Cavaquinho. Sobreviva a <b>5 turnos</b> entregando a energia pedida. Se a usina vazar, o <b>vírus do pagode</b> escapa e quem pega vira zumbi dançarino. Metade da cidade dançando = fim.</p>
+    <p><b>Física que vai te pegar:</b> barras para cima aumentam a potência; água fervendo no núcleo <i>acelera</i> o reator; depois de um SCRAM o xenônio se acumula e segura a potência; o calor de decaimento continua mesmo desligado; abrir o alívio baixa a pressão, mas drena a água.</p>
+    <p><b>O agente automático</b> segue prioridades e explica o que vê, mas gasta foco. Quando o foco acaba, o controle volta para você. Use o modo Conselheiro para descansá-lo.</p>
+    <p><b>Cidade:</b> clique para erguer barreiras ou mandar a equipe de fones antirruído.</p>
+  </div>
+  <button id="start">Assumir o turno</button>
+</div></div>
+<script>const WASM_BASE64="__WASM__";</script>
+<script>__JS__</script>
+</body>
+</html>

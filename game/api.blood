@@ -1,0 +1,122 @@
+/// Fronteira com o navegador: reset, tique e comandos.
+namespace reator
+
+pub fn reset(mut s: [f64], seed: u64) {
+    for i: u64 in 0..LEN { s[i] = 0.0 }
+    s[SEED] = (seed % 2147483647).to_f64()
+    s[ROD] = 0.6
+    s[ROD_SET] = 0.6
+    s[PUMP1] = 1.0
+    s[PUMP2] = 1.0
+    s[FEED] = 0.75
+    s[TURB] = 1.0
+    s[N] = 1.0
+    s[C] = 1.0
+    s[IODINE] = 1.0
+    s[XENON] = 1.0
+    s[DECAY] = 0.066
+    s[TFUEL] = 900.0
+    s[TCOOL] = 300.0
+    s[PRESS] = 155.0
+    s[WATER] = 1.0
+    s[SGPRESS] = 60.0
+    s[SGLEVEL] = 0.55
+    s[BORON] = 800.0
+    s[TANK] = 1.0
+    s[FLOW] = 1.0
+    s[MWE] = 1000.0
+    s[DEMAND] = 1000.0
+    s[CONT] = 100.0
+    for p: u64 in 0..6 { s[HP_PUMP1 + p] = 100.0 }
+    s[NEXT_EVENT] = 25.0
+    s[FOCUS] = 100.0
+    s[BARRIERS] = 40.0
+    s[SQUADS] = 2.0
+    s[WINDX] = 1.0
+    s[EVENTS_ON] = 1.0
+    build_city(mut s)
+}
+
+pub fn tick(mut s: [f64]) {
+    if s[OVER] > 0.5 { return }
+    s[T] += DT
+    s[SHIFT] = lo((s[T] / SHIFT_SECONDS).to_u64().to_f64(), SHIFTS - 1.0)
+    demand(mut s)
+    agent(mut s)
+    rods(mut s)
+    neutrons(mut s)
+    thermal(mut s)
+    wear(mut s)
+    events(mut s)
+    damage(mut s)
+    s[CITY_CLOCK] += DT
+    if s[CITY_CLOCK] >= 1.0 {
+        s[CITY_CLOCK] = 0.0
+        spread(mut s)
+    }
+    s[SQUAD_T] += DT
+    if s[SQUAD_T] >= 20.0 {
+        s[SQUAD_T] = 0.0
+        s[SQUADS] = lo(s[SQUADS] + 1.0, 4.0)
+    }
+    // pontos: energia entregue perto da demanda, com a cidade sa
+    let miss = (s[MWE] - s[DEMAND]) / s[DEMAND]
+    let good = hi(1.0 - 4.0 * (if miss < 0.0 { -miss } else { miss }), 0.0)
+    s[SCORE] += good * (1.0 - s[INFECTED]) * 10.0 * DT
+    if s[INFECTED] > 0.5 {
+        s[OVER] = 2.0
+        s[CAUSE] = 1.0
+    }
+    if s[OVER] < 0.5 && s[T] >= SHIFT_SECONDS * SHIFTS { s[OVER] = 1.0 }
+}
+
+pub fn command(mut s: [f64], id: u64, value: f64) {
+    let v = clamp01(value)
+    let arg: u64 = hi(value, 0.0).to_u64()
+    match id {
+        0 => { if s[SCRAM] < 0.5 { s[ROD_SET] = v } },
+        1 => { s[PUMP1] = v },
+        2 => { s[PUMP2] = v },
+        3 => { s[FEED] = v },
+        4 => { s[TURB] = v },
+        5 => { s[BORON_CMD] = lo(hi(value, -1.0), 1.0) },
+        6 => { s[RELIEF] = v },
+        7 => { s[ECCS] = v },
+        8 => {
+            s[SCRAM] = v
+            if v < 0.5 { s[ROD_SET] = s[ROD] }
+        },
+        9 => { start_repair(mut s, arg) },
+        10 => { toggle_wall(mut s, arg) },
+        11 => { squad(mut s, arg) },
+        12 => { s[MODE] = lo(hi(value, 0.0), 2.0) },
+        _ => {},
+    }
+}
+
+@export("r_len")
+pub fn r_len() -> u32 { 1600 }
+
+@export("r_reset")
+pub fn r_reset(mut s: [f64], seed: u32) {
+    if s.len() >= LEN { reset(mut s, seed.to_u64()) }
+}
+
+@export("r_step")
+pub fn r_step(mut s: [f64], ticks: u32) {
+    if s.len() < LEN { return }
+    for _i: u64 in 0..ticks.to_u64() { tick(mut s) }
+}
+
+@export("r_cmd")
+pub fn r_cmd(mut s: [f64], id: u32, value: f64) {
+    if s.len() >= LEN { command(mut s, id.to_u64(), value) }
+}
+
+/// Ancora do build: um cdylib so inclui o que a funcao raiz alcanca.
+@export("r_root")
+pub fn r_root(mut s: [f64], id: u32) {
+    r_reset(mut s, id)
+    r_step(mut s, id)
+    r_cmd(mut s, id, r_len().to_u64().to_f64())
+}

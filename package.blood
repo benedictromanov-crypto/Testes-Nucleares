@@ -1,0 +1,7 @@
+Package {
+    name: "reator"
+    version: "0.1.0"
+    src: "game"
+    entry: "reator.api"
+    ffi: Ffi { symbols: ["r_*"] }
+}

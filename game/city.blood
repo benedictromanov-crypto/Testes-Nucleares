@@ -1,0 +1,90 @@
+/// A cidade de Nova Cavaquinho: o virus pega carona no vento e vira roda de pagode.
+namespace reator
+
+pub fn build_city(mut s: [f64]) {
+    for i: u64 in 0..CELLS {
+        let x = i % W
+        let y = i / W
+        // um rio na coluna 11, com duas pontes
+        let river = x == 11 && y != 3 && y != 12
+        s[POP + i] = if river || i == PLANT { 0.0 } else { 0.2 + rand(mut s) * 0.8 }
+        s[INF + i] = 0.0
+        s[WALL + i] = 0.0
+    }
+}
+
+/// Quanto o vizinho `j` contagia; muros cortam quase tudo.
+pub fn pressure_from(mut s: [f64], j: u64, push: f64) -> f64 {
+    let v = s[INF + j]
+    // acima de 60% os zumbis fecham a roda e o refrao pega mais longe
+    let roda = if v > 0.6 { 1.6 } else { 1.0 }
+    if s[WALL + j] > 0.5 { 0.0 } else { v * roda * push }
+}
+
+pub fn spread(mut s: [f64]) {
+    if rand(mut s) < 0.03 {
+        s[WINDX] = (rand(mut s) * 3.0).to_u64().to_f64() - 1.0
+        s[WINDY] = (rand(mut s) * 3.0).to_u64().to_f64() - 1.0
+    }
+    if s[RELEASE] > 0.001 {
+        // pluma: quatro celulas a partir da usina, na direcao do vento
+        for k: u64 in 0..4 {
+            let px = lo(hi(4.0 + s[WINDX] * k.to_f64(), 0.0), 23.0)
+            let py = lo(hi(8.0 + s[WINDY] * k.to_f64(), 0.0), 15.0)
+            let j = py.to_u64() * W + px.to_u64() + 1
+            if j < CELLS && s[POP + j] > 0.0 {
+                s[INF + j] = clamp01(s[INF + j] + s[RELEASE] * 0.08 / (1.0 + k.to_f64()))
+            }
+        }
+    }
+    let wx = s[WINDX]
+    let wy = s[WINDY]
+    for i: u64 in 0..CELLS {
+        let x = i % W
+        let y = i / W
+        let sum = 0.0
+        if x > 0 { sum += pressure_from(mut s, i - 1, 1.0 + 0.7 * wx) }
+        if x + 1 < W { sum += pressure_from(mut s, i + 1, 1.0 - 0.7 * wx) }
+        if y > 0 { sum += pressure_from(mut s, i - W, 1.0 + 0.7 * wy) }
+        if y + 1 < H { sum += pressure_from(mut s, i + W, 1.0 - 0.7 * wy) }
+        let v = s[INF + i]
+        let open = if s[WALL + i] > 0.5 { 0.05 } else { 1.0 }
+        let caught = if sum > 0.15 { sum * 0.012 * open } else { 0.0 }
+        let grow = if v > 0.05 { v * 0.025 } else { -v * 0.05 }
+        s[NEXT + i] = if s[POP + i] > 0.0 { clamp01(v + (1.0 - v) * (caught + grow)) } else { 0.0 }
+    }
+    let sick = 0.0
+    let total = 0.0
+    for i: u64 in 0..CELLS {
+        s[INF + i] = s[NEXT + i]
+        sick += s[INF + i] * s[POP + i]
+        total += s[POP + i]
+    }
+    s[INFECTED] = sick / total
+}
+
+pub fn toggle_wall(mut s: [f64], i: u64) {
+    if i >= CELLS || i == PLANT { return }
+    if s[WALL + i] > 0.5 {
+        s[WALL + i] = 0.0
+        s[BARRIERS] += 1.0
+    } else if s[BARRIERS] >= 1.0 {
+        s[WALL + i] = 1.0
+        s[BARRIERS] -= 1.0
+    }
+}
+
+/// Equipe de fones antirruido: cura um quadrado 5x5.
+pub fn squad(mut s: [f64], i: u64) {
+    if i >= CELLS || s[SQUADS] < 1.0 { return }
+    s[SQUADS] -= 1.0
+    let cx = i % W
+    let cy = i / W
+    for j: u64 in 0..CELLS {
+        let x = j % W
+        let y = j / W
+        if x + 2 >= cx && x <= cx + 2 && y + 2 >= cy && y <= cy + 2 {
+            s[INF + j] = s[INF + j] * 0.15
+        }
+    }
+}

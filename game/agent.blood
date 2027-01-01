@@ -1,0 +1,96 @@
+/// O agente operador. Segue uma lista de prioridades e explica a mais urgente.
+namespace reator
+
+pub fn worst_part(mut s: [f64]) -> u64 {
+    if s[STUCK_RELIEF] > 0.5 { return 4 }
+    if s[STUCK_RODS] > 0.5 { return 5 }
+    let best: u64 = 6
+    let low = 55.0
+    for p: u64 in 0..6 {
+        if s[HP_PUMP1 + p] < low {
+            low = s[HP_PUMP1 + p]
+            best = p
+        }
+    }
+    best
+}
+
+pub fn hottest(mut s: [f64]) -> u64 {
+    let best: u64 = 0
+    let top = 0.0
+    for i: u64 in 0..CELLS {
+        let score = s[INF + i] * s[POP + i]
+        if score > top {
+            top = score
+            best = i
+        }
+    }
+    best
+}
+
+/// Codigo do pensamento mais urgente (0 = tudo em ordem).
+pub fn diagnose(mut s: [f64]) -> u64 {
+    if s[TFUEL] > 1250.0 || s[N] > 1.25 || s[VOID] > 0.05 { return 1 }
+    if s[WATER] < 0.85 { return 2 }
+    if s[PRESS] > 170.0 { return 3 }
+    if s[SCRAM] > 0.5 { return 4 }
+    if worst_part(mut s) < 6 { return 5 }
+    if s[SGLEVEL] < 0.3 { return 6 }
+    if s[INFECTED] > 0.01 { return 7 }
+    if s[MWE] > s[DEMAND] + 60.0 || s[MWE] < s[DEMAND] - 60.0 { return 8 }
+    0
+}
+
+pub fn act(mut s: [f64]) {
+    let code = diagnose(mut s)
+    if code == 1 || s[SGLEVEL] < 0.15 || s[TCOOL] > 335.0 { s[SCRAM] = 1.0 }
+    // religa quando o nucleo esfria e a causa passou
+    if s[SCRAM] > 0.5 && s[TFUEL] < 700.0 && s[VOID] < 0.01 && s[WATER] > 0.9
+        && s[SGLEVEL] > 0.35 && s[TCOOL] < 310.0
+        && s[HP_PUMP1] > 50.0 && s[HP_PUMP2] > 50.0 && s[STUCK_RELIEF] < 0.5 {
+        s[SCRAM] = 0.0
+        s[ROD_SET] = s[ROD]
+    }
+    s[PUMP1] = 1.0
+    s[PUMP2] = 1.0
+    s[ECCS] = if s[WATER] < 0.9 || s[TFUEL] > 1400.0 { 1.0 } else { 0.0 }
+    s[RELIEF] = if s[PRESS] > 170.0 { 1.0 } else { 0.0 }
+    let part = worst_part(mut s)
+    if part < 6 { start_repair(mut s, part) }
+    let want = clamp01(s[DEMAND] / 1000.0)
+    if s[SCRAM] < 0.5 {
+        // persegue a potencia pedida, sem nunca puxar barra depressa
+        let err = want - s[N]
+        let step = lo(hi(err * 0.03, -0.012), 0.004) * DT
+        s[ROD_SET] = lo(hi(s[ROD_SET] + step, s[ROD] - 0.03), s[ROD] + 0.01)
+        s[BORON_CMD] = if s[ROD] > 0.68 && s[BORON] > 300.0 {
+            -1.0
+        } else if s[ROD] < 0.52 && s[BORON] < 1200.0 {
+            1.0
+        } else {
+            0.0
+        }
+    } else {
+        s[BORON_CMD] = 0.0
+    }
+    // turbina acompanha o vapor disponivel
+    s[TURB] = if s[SGPRESS] < 50.0 { want * 0.3 } else { lo(want * 60.0 / s[SGPRESS], 1.0) }
+    let steam = s[MWE] / 1000.0
+    s[FEED] = clamp01((steam + (0.55 - s[SGLEVEL]) * 2.0) * 0.75)
+    if s[SQUADS] >= 1.0 && s[INFECTED] > 0.015 {
+        let target = hottest(mut s)
+        squad(mut s, target)
+    }
+}
+
+pub fn agent(mut s: [f64]) {
+    let mode: u64 = s[MODE].to_u64()
+    s[THOUGHT] = diagnose(mut s).to_f64()
+    if mode == 2 && s[FOCUS] > 0.0 {
+        act(mut s)
+        s[FOCUS] = hi(s[FOCUS] - 0.4 * DT, 0.0)
+    } else {
+        s[FOCUS] = lo(s[FOCUS] + 0.9 * DT, 100.0)
+        if mode == 2 { s[MODE] = 1.0 }
+    }
+}
