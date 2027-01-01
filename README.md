@@ -3,7 +3,7 @@
 Controle o reator da usina de Nova Cavaquinho (ou deixe o agente controlar). Se vazar, o vírus escapa
 e a cidade vira um exército de zumbis dançando pagode.
 
-**Jogar:** baixe e abra `dist/index.html` no navegador. É um arquivo só, sem servidor.
+**Jogar:** https://benedictromanov-crypto.github.io/Testes-Nucleares/ (ou baixe e abra `index.html`).
 
 ## Como funciona
 
@@ -18,7 +18,7 @@ Precisa de Blood 0.0.29, Clang 16+, `wasm-ld` e Python 3.
 
 ```sh
 blood test                # testes da simulação
-python3 tools/build.py    # gera dist/index.html
+python3 tools/build.py    # gera index.html
 ```
 
 ## Como vencer
